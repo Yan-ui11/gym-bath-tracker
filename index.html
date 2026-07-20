@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ジム・お風呂 訪問記録</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg-from: #eef1f8;
+    --bg-to: #dfe6f3;
+    --glass-bg: rgba(255, 255, 255, 0.38);
+    --glass-bg-strong: rgba(255, 255, 255, 0.62);
+    --glass-border: rgba(255, 255, 255, 0.55);
+    --glass-highlight: rgba(255, 255, 255, 0.85);
+    --glass-shadow: rgba(30, 41, 80, 0.16);
+    --text: #1c1c1e;
+    --text-dim: #6e6e73;
+    --accent: #0a84ff;
+    --danger: #ff3b30;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-from: #0b0d14;
+      --bg-to: #16192a;
+      --glass-bg: rgba(40, 42, 54, 0.42);
+      --glass-bg-strong: rgba(50, 52, 66, 0.68);
+      --glass-border: rgba(255, 255, 255, 0.14);
+      --glass-highlight: rgba(255, 255, 255, 0.22);
+      --glass-shadow: rgba(0, 0, 0, 0.45);
+      --text: #f2f2f7;
+      --text-dim: #98989d;
+    }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root {
+      --glass-bg: #eef0f5;
+      --glass-bg-strong: #ffffff;
+      --glass-border: #c8cbd6;
+      --glass-highlight: transparent;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --glass-bg: #202230;
+        --glass-bg-strong: #2a2c3c;
+        --glass-border: #3c3f52;
+      }
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 24px 16px calc(28px + env(safe-area-inset-bottom));
+    background:
+      radial-gradient(1200px 600px at 20% -10%, rgba(120, 160, 255, 0.25), transparent),
+      radial-gradient(1000px 500px at 100% 10%, rgba(255, 150, 220, 0.14), transparent),
+      linear-gradient(180deg, var(--bg-from), var(--bg-to));
+    background-attachment: fixed;
+    color: var(--text);
+    font: 100%/1.5 -apple-system, system-ui, "Hiragino Sans", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1 {
+    font-size: 1.05rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    text-align: center;
+    margin: 4px 0 20px;
+    color: var(--text-dim);
+  }
+
+  /* ガラス質感の共通ベース */
+  .glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      0 8px 24px var(--glass-shadow);
+  }
+
+  /* セグメントコントロール */
+  .segment {
+    position: relative;
+    display: flex;
+    border-radius: 14px;
+    padding: 4px;
+    margin-bottom: 22px;
+  }
+  .segment button {
+    flex: 1;
+    position: relative;
+    z-index: 1;
+    border: none;
+    background: transparent;
+    padding: 10px 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--text-dim);
+    border-radius: 10px;
+    transition: color 250ms ease;
+  }
+  .segment button.active { color: var(--text); }
+  .segment .indicator {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc(50% - 4px);
+    border-radius: 10px;
+    background: var(--glass-bg-strong);
+    border: 1px solid var(--glass-border);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      0 4px 14px var(--glass-shadow);
+    backdrop-filter: blur(18px) saturate(200%);
+    -webkit-backdrop-filter: blur(18px) saturate(200%);
+    transition: transform 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .segment .indicator.right { transform: translateX(100%); }
+  @media (prefers-reduced-motion: reduce) {
+    .segment .indicator { transition: opacity 150ms ease; }
+  }
+
+  .panel { display: none; }
+  .panel.visible { display: block; animation: fade 220ms ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  @media (prefers-reduced-motion: reduce) {
+    .panel.visible { animation: none; }
+  }
+
+  .card {
+    border-radius: 20px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+
+  /* 登録タブ */
+  .clock { text-align: center; margin-bottom: 22px; }
+  .clock .date { font-size: 0.9rem; color: var(--text-dim); letter-spacing: 0.01em; }
+  .clock .time {
+    font-size: 2.6rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 0.8rem; color: var(--text-dim); margin-bottom: 6px; }
+  select, input[type="text"], input[type="datetime-local"] {
+    width: 100%;
+    padding: 12px 14px;
+    font-size: 1rem;
+    border-radius: 12px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong);
+    color: var(--text);
+  }
+
+  .primary-button {
+    width: 100%;
+    padding: 16px;
+    margin-top: 8px;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: #fff;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 100%, white 10%), var(--accent));
+    border: 1px solid color-mix(in srgb, var(--accent) 60%, white 10%);
+    border-radius: 14px;
+    box-shadow: 0 8px 20px rgba(10, 132, 255, 0.35);
+    transition: transform 100ms ease-out, box-shadow 100ms ease-out;
+  }
+  .primary-button:active { transform: scale(0.97); box-shadow: 0 4px 10px rgba(10, 132, 255, 0.3); }
+  .primary-button:disabled { opacity: 0.5; box-shadow: none; }
+
+  .confirm-message {
+    margin-top: 12px;
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--accent);
+    min-height: 1.2em;
+  }
+
+  /* 履歴・編集タブ：誤タップ防止のため小さめのフォント・コンパクトな行間 */
+  #history-list { font-size: 0.78rem; }
+  .empty-state { text-align: center; color: var(--text-dim); padding: 24px 0; font-size: 0.85rem; }
+  .visit-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 6px;
+    border-bottom: 1px solid var(--glass-border);
+  }
+  .visit-row .info { flex: 1; min-width: 0; }
+  .visit-row .line1 { font-weight: 600; }
+  .visit-row .line2 { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .visit-row .tag {
+    display: inline-block;
+    font-size: 0.7rem;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--glass-bg-strong);
+    border: 1px solid var(--glass-border);
+    margin-left: 4px;
+  }
+  .row-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .row-actions button {
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong);
+    color: var(--text);
+    font-size: 0.72rem;
+    padding: 5px 9px;
+    border-radius: 8px;
+    transition: transform 100ms ease-out;
+  }
+  .row-actions button:active { transform: scale(0.94); }
+  .row-actions .delete-btn { color: var(--danger); }
+
+  .edit-form { width: 100%; padding: 10px 6px; border-bottom: 1px solid var(--glass-border); }
+  .edit-form .field { margin-bottom: 8px; }
+  .edit-form label { font-size: 0.72rem; }
+  .edit-form select, .edit-form input { padding: 8px 10px; font-size: 0.8rem; border-radius: 9px; }
+  .edit-actions { display: flex; gap: 8px; margin-top: 6px; }
+  .edit-actions button {
+    flex: 1;
+    padding: 8px;
+    font-size: 0.78rem;
+    border-radius: 9px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong);
+    color: var(--text);
+  }
+  .edit-actions .save-btn { background: var(--accent); color: #fff; border-color: var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>ジム・お風呂 訪問記録</h1>
+
+<div class="segment glass">
+  <div class="indicator" id="segment-indicator"></div>
+  <button type="button" class="active" id="tab-register">登録</button>
+  <button type="button" id="tab-history">今月の履歴・編集</button>
+</div>
+
+<section id="panel-register" class="panel visible card glass">
+  <div class="clock">
+    <div class="date" id="clock-date"></div>
+    <div class="time" id="clock-time"></div>
+  </div>
+
+  <div class="field">
+    <label for="facility-select">施設</label>
+    <select id="facility-select"><option>読み込み中…</option></select>
+  </div>
+
+  <div class="field">
+    <label for="memo-input">メモ（任意）</label>
+    <input type="text" id="memo-input" placeholder="">
+  </div>
+
+  <button type="button" class="primary-button" id="register-button">登録</button>
+  <div class="confirm-message" id="confirm-message"></div>
+</section>
+
+<section id="panel-history" class="panel card glass">
+  <div id="history-list"><div class="empty-state">読み込み中…</div></div>
+</section>
+
+<script>
+  // GASのWeb App URL。デプロイIDが変わったらここを更新する（clasp deploy -i で同一IDを維持していれば変更不要）
+  const API_BASE = 'https://script.google.com/macros/s/AKfycbxrCckqiihMo5_W9BonAR9stZYriHQBdq1F1ZtQrMje711TjoRPIbscleUzIDuIVcuv-w/exec';
+
+  let FACILITIES = [];
+
+  async function apiGet(action) {
+    const res = await fetch(API_BASE + '?action=' + encodeURIComponent(action));
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || '不明なエラー');
+    return json.data;
+  }
+
+  async function apiPost(body) {
+    const res = await fetch(API_BASE, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(body)
+    });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || '不明なエラー');
+    return json.data;
+  }
+
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function tickClock() {
+    const now = new Date();
+    const week = ['日', '月', '火', '水', '木', '金', '土'][now.getDay()];
+    document.getElementById('clock-date').textContent =
+      now.getFullYear() + '/' + pad(now.getMonth() + 1) + '/' + pad(now.getDate()) + '（' + week + '）';
+    document.getElementById('clock-time').textContent =
+      pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+
+  function showTab(name) {
+    const isRegister = name === 'register';
+    document.getElementById('tab-register').classList.toggle('active', isRegister);
+    document.getElementById('tab-history').classList.toggle('active', !isRegister);
+    document.getElementById('panel-register').classList.toggle('visible', isRegister);
+    document.getElementById('panel-history').classList.toggle('visible', !isRegister);
+    document.getElementById('segment-indicator').classList.toggle('right', !isRegister);
+    if (!isRegister) loadHistory();
+  }
+  document.getElementById('tab-register').addEventListener('click', () => showTab('register'));
+  document.getElementById('tab-history').addEventListener('click', () => showTab('history'));
+
+  async function loadFacilities() {
+    const select = document.getElementById('facility-select');
+    try {
+      FACILITIES = await apiGet('facilities');
+      select.innerHTML = '';
+      FACILITIES.forEach(function (f) {
+        const opt = document.createElement('option');
+        opt.value = f;
+        opt.textContent = f;
+        select.appendChild(opt);
+      });
+    } catch (e) {
+      select.innerHTML = '';
+      const opt = document.createElement('option');
+      opt.textContent = '読み込み失敗';
+      select.appendChild(opt);
+    }
+  }
+
+  async function register() {
+    const button = document.getElementById('register-button');
+    const facility = document.getElementById('facility-select').value;
+    const memo = document.getElementById('memo-input').value;
+    const confirmEl = document.getElementById('confirm-message');
+    button.disabled = true;
+    confirmEl.textContent = '';
+    try {
+      const result = await apiPost({ action: 'register', facility: facility, memo: memo });
+      document.getElementById('memo-input').value = '';
+      confirmEl.textContent = '登録しました：' + result.timestamp + ' ' + result.facility + '（' + result.weekdayType + '）';
+    } catch (e) {
+      confirmEl.textContent = 'エラー：' + e.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+  document.getElementById('register-button').addEventListener('click', register);
+
+  async function loadHistory() {
+    const container = document.getElementById('history-list');
+    container.innerHTML = '<div class="empty-state">読み込み中…</div>';
+    try {
+      const visits = await apiGet('history');
+      renderHistory(visits);
+    } catch (e) {
+      container.innerHTML = '';
+      const div = document.createElement('div');
+      div.className = 'empty-state';
+      div.textContent = '読み込みに失敗しました：' + e.message;
+      container.appendChild(div);
+    }
+  }
+
+  function renderHistory(visits) {
+    const container = document.getElementById('history-list');
+    container.innerHTML = '';
+    if (!visits || visits.length === 0) {
+      const div = document.createElement('div');
+      div.className = 'empty-state';
+      div.textContent = '今月の記録はまだありません';
+      container.appendChild(div);
+      return;
+    }
+    visits.forEach(function (v) { container.appendChild(buildRow(v)); });
+  }
+
+  function buildRow(v) {
+    const row = document.createElement('div');
+    row.className = 'visit-row';
+    row.dataset.id = v.id;
+
+    const info = document.createElement('div');
+    info.className = 'info';
+    const line1 = document.createElement('div');
+    line1.className = 'line1';
+    line1.textContent = v.displayTimestamp + ' ' + v.facility;
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.textContent = v.weekdayType;
+    line1.appendChild(tag);
+    const line2 = document.createElement('div');
+    line2.className = 'line2';
+    line2.textContent = v.memo || '';
+    info.appendChild(line1);
+    info.appendChild(line2);
+
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.textContent = '編集';
+    editBtn.addEventListener('click', function () { showEditForm(row, v); });
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'delete-btn';
+    deleteBtn.textContent = '削除';
+    deleteBtn.addEventListener('click', function () { confirmDelete(v.id); });
+    actions.appendChild(editBtn);
+    actions.appendChild(deleteBtn);
+
+    row.appendChild(info);
+    row.appendChild(actions);
+    return row;
+  }
+
+  function showEditForm(row, v) {
+    const form = document.createElement('div');
+    form.className = 'edit-form';
+
+    const facilityField = document.createElement('div');
+    facilityField.className = 'field';
+    const facilityLabel = document.createElement('label');
+    facilityLabel.textContent = '施設';
+    const facilitySelect = document.createElement('select');
+    FACILITIES.forEach(function (f) {
+      const opt = document.createElement('option');
+      opt.value = f;
+      opt.textContent = f;
+      if (f === v.facility) opt.selected = true;
+      facilitySelect.appendChild(opt);
+    });
+    facilityField.appendChild(facilityLabel);
+    facilityField.appendChild(facilitySelect);
+
+    const dateField = document.createElement('div');
+    dateField.className = 'field';
+    const dateLabel = document.createElement('label');
+    dateLabel.textContent = '日時';
+    const dateInput = document.createElement('input');
+    dateInput.type = 'datetime-local';
+    dateInput.value = v.timestampValue;
+    dateField.appendChild(dateLabel);
+    dateField.appendChild(dateInput);
+
+    const memoField = document.createElement('div');
+    memoField.className = 'field';
+    const memoLabel = document.createElement('label');
+    memoLabel.textContent = 'メモ';
+    const memoInput = document.createElement('input');
+    memoInput.type = 'text';
+    memoInput.value = v.memo || '';
+    memoField.appendChild(memoLabel);
+    memoField.appendChild(memoInput);
+
+    const actions = document.createElement('div');
+    actions.className = 'edit-actions';
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'save-btn';
+    saveBtn.textContent = '保存';
+    saveBtn.addEventListener('click', async function () {
+      if (!dateInput.value) {
+        alert('日時を入力してください');
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        await apiPost({
+          action: 'update',
+          id: v.id,
+          facility: facilitySelect.value,
+          timestamp: dateInput.value,
+          memo: memoInput.value
+        });
+        loadHistory();
+      } catch (e) {
+        saveBtn.disabled = false;
+        alert('保存に失敗しました：' + e.message);
+      }
+    });
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.textContent = 'キャンセル';
+    cancelBtn.addEventListener('click', function () { loadHistory(); });
+    actions.appendChild(saveBtn);
+    actions.appendChild(cancelBtn);
+
+    form.appendChild(facilityField);
+    form.appendChild(dateField);
+    form.appendChild(memoField);
+    form.appendChild(actions);
+
+    row.replaceWith(form);
+  }
+
+  async function confirmDelete(id) {
+    if (!confirm('この記録を削除します。よろしいですか？（この操作は取り消せません）')) return;
+    try {
+      await apiPost({ action: 'delete', id: id });
+      loadHistory();
+    } catch (e) {
+      alert('削除に失敗しました：' + e.message);
+    }
+  }
+
+  loadFacilities();
+</script>
+</body>
+</html>
