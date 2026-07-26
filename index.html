@@ -327,12 +327,30 @@
 
   async function loadFacilities() {
     const button = document.getElementById('register-button');
+
+    // 前回取得済みの施設名をキャッシュから即座に反映し、起動のたびの待ち時間をなくす。
+    // 裏側で最新情報を取得し直し、施設名が変わった場合はキャッシュを更新する。
     try {
-      FACILITIES = await apiGet('facilities');
-      if (!FACILITIES || FACILITIES.length === 0) throw new Error('設定シートに施設が登録されていません');
+      const cached = JSON.parse(localStorage.getItem('facilities') || 'null');
+      if (cached && cached.length > 0) {
+        FACILITIES = cached;
+        button.disabled = false;
+      }
+    } catch (e) {
+      // 壊れたキャッシュは無視して通常の取得を待つ
+    }
+
+    try {
+      const fresh = await apiGet('facilities');
+      if (!fresh || fresh.length === 0) throw new Error('設定シートに施設が登録されていません');
+      FACILITIES = fresh;
+      localStorage.setItem('facilities', JSON.stringify(fresh));
       button.disabled = false;
     } catch (e) {
-      document.getElementById('confirm-message').textContent = '施設情報の読み込みに失敗しました：' + e.message;
+      if (!FACILITIES || FACILITIES.length === 0) {
+        document.getElementById('confirm-message').textContent = '施設情報の読み込みに失敗しました：' + e.message;
+      }
+      // キャッシュから既に施設名を反映できている場合は、この取得失敗では止めない（fail-open）
     }
   }
 
