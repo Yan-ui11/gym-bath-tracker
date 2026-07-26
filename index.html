@@ -151,6 +151,10 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .cost-stat { text-align: center; margin-bottom: 22px; }
+  .cost-stat-label { font-size: 0.8rem; color: var(--text-dim); margin-bottom: 2px; }
+  .cost-stat-value { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; }
+
   .field { margin-bottom: 14px; }
   .field label { display: block; font-size: 0.8rem; color: var(--text-dim); margin-bottom: 6px; }
   select, input[type="text"], input[type="datetime-local"] {
@@ -255,9 +259,9 @@
     <div class="time" id="clock-time"></div>
   </div>
 
-  <div class="field">
-    <label for="facility-select">施設</label>
-    <select id="facility-select"><option>読み込み中…</option></select>
+  <div class="cost-stat" id="cost-stat">
+    <div class="cost-stat-label">今月の1回あたり費用</div>
+    <div class="cost-stat-value" id="cost-stat-value">—</div>
   </div>
 
   <div class="field">
@@ -265,7 +269,7 @@
     <input type="text" id="memo-input" placeholder="">
   </div>
 
-  <button type="button" class="primary-button" id="register-button">登録</button>
+  <button type="button" class="primary-button" id="register-button" disabled>登録</button>
   <div class="confirm-message" id="confirm-message"></div>
 </section>
 
@@ -322,35 +326,43 @@
   document.getElementById('tab-history').addEventListener('click', () => showTab('history'));
 
   async function loadFacilities() {
-    const select = document.getElementById('facility-select');
+    const button = document.getElementById('register-button');
     try {
       FACILITIES = await apiGet('facilities');
-      select.innerHTML = '';
-      FACILITIES.forEach(function (f) {
-        const opt = document.createElement('option');
-        opt.value = f;
-        opt.textContent = f;
-        select.appendChild(opt);
-      });
+      if (!FACILITIES || FACILITIES.length === 0) throw new Error('設定シートに施設が登録されていません');
+      button.disabled = false;
     } catch (e) {
-      select.innerHTML = '';
-      const opt = document.createElement('option');
-      opt.textContent = '読み込み失敗';
-      select.appendChild(opt);
+      document.getElementById('confirm-message').textContent = '施設情報の読み込みに失敗しました：' + e.message;
     }
   }
 
   async function register() {
     const button = document.getElementById('register-button');
-    const facility = document.getElementById('facility-select').value;
+    const facility = FACILITIES[0];
     const memo = document.getElementById('memo-input').value;
     const confirmEl = document.getElementById('confirm-message');
+
     button.disabled = true;
     confirmEl.textContent = '';
+
+    try {
+      const visits = await apiGet('history');
+      const now = new Date();
+      const todayStr = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+      const todayCount = visits.filter(function (v) { return v.timestampValue.slice(0, 10) === todayStr; }).length;
+      if (todayCount > 0 && !confirm('本日は既に' + todayCount + '回記録されています。それでも登録しますか？')) {
+        button.disabled = false;
+        return;
+      }
+    } catch (e) {
+      // 同日重複チェックの失敗で記録自体を止めない（fail-open）
+    }
+
     try {
       const result = await apiPost({ action: 'register', facility: facility, memo: memo });
       document.getElementById('memo-input').value = '';
       confirmEl.textContent = '登録しました：' + result.timestamp + ' ' + result.facility + '（' + result.weekdayType + '）';
+      loadCostSummary();
     } catch (e) {
       confirmEl.textContent = 'エラー：' + e.message;
     } finally {
@@ -358,6 +370,20 @@
     }
   }
   document.getElementById('register-button').addEventListener('click', register);
+
+  async function loadCostSummary() {
+    const valueEl = document.getElementById('cost-stat-value');
+    try {
+      const summary = await apiGet('summary');
+      if (!summary || summary.visitCount === 0 || summary.costPerVisit === null) {
+        valueEl.textContent = '今月の記録はまだありません';
+      } else {
+        valueEl.textContent = '¥' + summary.costPerVisit.toLocaleString('ja-JP') + '（今月' + summary.visitCount + '回）';
+      }
+    } catch (e) {
+      valueEl.textContent = '取得失敗';
+    }
+  }
 
   async function loadHistory() {
     const container = document.getElementById('history-list');
@@ -430,21 +456,6 @@
     const form = document.createElement('div');
     form.className = 'edit-form';
 
-    const facilityField = document.createElement('div');
-    facilityField.className = 'field';
-    const facilityLabel = document.createElement('label');
-    facilityLabel.textContent = '施設';
-    const facilitySelect = document.createElement('select');
-    FACILITIES.forEach(function (f) {
-      const opt = document.createElement('option');
-      opt.value = f;
-      opt.textContent = f;
-      if (f === v.facility) opt.selected = true;
-      facilitySelect.appendChild(opt);
-    });
-    facilityField.appendChild(facilityLabel);
-    facilityField.appendChild(facilitySelect);
-
     const dateField = document.createElement('div');
     dateField.className = 'field';
     const dateLabel = document.createElement('label');
@@ -481,7 +492,7 @@
         await apiPost({
           action: 'update',
           id: v.id,
-          facility: facilitySelect.value,
+          facility: FACILITIES[0],
           timestamp: dateInput.value,
           memo: memoInput.value
         });
@@ -498,7 +509,6 @@
     actions.appendChild(saveBtn);
     actions.appendChild(cancelBtn);
 
-    form.appendChild(facilityField);
     form.appendChild(dateField);
     form.appendChild(memoField);
     form.appendChild(actions);
@@ -517,6 +527,7 @@
   }
 
   loadFacilities();
+  loadCostSummary();
 </script>
 </body>
 </html>
