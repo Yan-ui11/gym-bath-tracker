@@ -269,7 +269,7 @@
     <input type="text" id="memo-input" placeholder="">
   </div>
 
-  <button type="button" class="primary-button" id="register-button" disabled>登録</button>
+  <button type="button" class="primary-button" id="register-button">登録</button>
   <div class="confirm-message" id="confirm-message"></div>
 </section>
 
@@ -282,6 +282,7 @@
   const API_BASE = 'https://script.google.com/macros/s/AKfycbxrCckqiihMo5_W9BonAR9stZYriHQBdq1F1ZtQrMje711TjoRPIbscleUzIDuIVcuv-w/exec';
 
   let FACILITIES = [];
+  let facilitiesPromise;
 
   async function apiGet(action) {
     const res = await fetch(API_BASE + '?action=' + encodeURIComponent(action));
@@ -325,43 +326,35 @@
   document.getElementById('tab-register').addEventListener('click', () => showTab('register'));
   document.getElementById('tab-history').addEventListener('click', () => showTab('history'));
 
+  // ページ読み込み時にバックグラウンドで開始し、register()側はこのPromiseを待つだけにする。
+  // ボタン自体は常に押せる状態にしておき、「読み込み中で押せない」という見た目上の待ちをなくす。
   async function loadFacilities() {
-    const button = document.getElementById('register-button');
-
-    // 前回取得済みの施設名をキャッシュから即座に反映し、起動のたびの待ち時間をなくす。
-    // 裏側で最新情報を取得し直し、施設名が変わった場合はキャッシュを更新する。
-    try {
-      const cached = JSON.parse(localStorage.getItem('facilities') || 'null');
-      if (cached && cached.length > 0) {
-        FACILITIES = cached;
-        button.disabled = false;
-      }
-    } catch (e) {
-      // 壊れたキャッシュは無視して通常の取得を待つ
-    }
-
     try {
       const fresh = await apiGet('facilities');
       if (!fresh || fresh.length === 0) throw new Error('設定シートに施設が登録されていません');
       FACILITIES = fresh;
-      localStorage.setItem('facilities', JSON.stringify(fresh));
-      button.disabled = false;
     } catch (e) {
-      if (!FACILITIES || FACILITIES.length === 0) {
-        document.getElementById('confirm-message').textContent = '施設情報の読み込みに失敗しました：' + e.message;
-      }
-      // キャッシュから既に施設名を反映できている場合は、この取得失敗では止めない（fail-open）
+      document.getElementById('confirm-message').textContent = '施設情報の読み込みに失敗しました：' + e.message;
+      throw e;
     }
   }
 
   async function register() {
     const button = document.getElementById('register-button');
-    const facility = FACILITIES[0];
     const memo = document.getElementById('memo-input').value;
     const confirmEl = document.getElementById('confirm-message');
 
     button.disabled = true;
+
+    try {
+      await facilitiesPromise;
+    } catch (e) {
+      button.disabled = false;
+      confirmEl.textContent = '施設情報の読み込みに失敗しました：' + e.message;
+      return;
+    }
     confirmEl.textContent = '';
+    const facility = FACILITIES[0];
 
     try {
       const visits = await apiGet('history');
@@ -544,7 +537,7 @@
     }
   }
 
-  loadFacilities();
+  facilitiesPromise = loadFacilities();
   loadCostSummary();
 </script>
 </body>
