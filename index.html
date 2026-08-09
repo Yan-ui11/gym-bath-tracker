@@ -191,6 +191,15 @@
     min-height: 1.2em;
   }
 
+  .qr-link {
+    display: block;
+    text-align: center;
+    margin-top: 10px;
+    font-size: 0.85rem;
+    color: var(--text-dim);
+    text-decoration: underline;
+  }
+
   /* 履歴・編集タブ：誤タップ防止のため小さめのフォント・コンパクトな行間 */
   #history-list { font-size: 0.78rem; }
   .empty-state { text-align: center; color: var(--text-dim); padding: 24px 0; font-size: 0.85rem; }
@@ -271,6 +280,7 @@
 
   <button type="button" class="primary-button" id="register-button">登録</button>
   <div class="confirm-message" id="confirm-message"></div>
+  <a class="qr-link" id="qr-link" href="#">入館QRを開く</a>
 </section>
 
 <section id="panel-history" class="panel card glass">
@@ -281,14 +291,27 @@
   // GASのWeb App URL。デプロイIDが変わったらここを更新する（clasp deploy -i で同一IDを維持していれば変更不要）
   const API_BASE = 'https://script.google.com/macros/s/AKfycbxrCckqiihMo5_W9BonAR9stZYriHQBdq1F1ZtQrMje711TjoRPIbscleUzIDuIVcuv-w/exec';
 
+  const QR_URL = 'https://www3.clubnet.ne.jp/b-fit/prime/mypage/index.php';
+  document.getElementById('qr-link').href = QR_URL;
+
   let FACILITIES = [];
   let facilitiesPromise;
+  let historyPromise;
+
+  async function parseApiResponse(res) {
+    let json;
+    try {
+      json = await res.json();
+    } catch (e) {
+      throw new Error('サーバー応答が不正です（GASの一時的なエラーの可能性があります）');
+    }
+    if (!json.ok) throw new Error(json.error || '不明なエラー');
+    return json.data;
+  }
 
   async function apiGet(action) {
     const res = await fetch(API_BASE + '?action=' + encodeURIComponent(action));
-    const json = await res.json();
-    if (!json.ok) throw new Error(json.error || '不明なエラー');
-    return json.data;
+    return parseApiResponse(res);
   }
 
   async function apiPost(body) {
@@ -297,9 +320,7 @@
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(body)
     });
-    const json = await res.json();
-    if (!json.ok) throw new Error(json.error || '不明なエラー');
-    return json.data;
+    return parseApiResponse(res);
   }
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -357,7 +378,10 @@
     const facility = FACILITIES[0];
 
     try {
-      const visits = await apiGet('history');
+      // ページ読み込み時に先読み済みのスナップショットを使うため、タップ後の待ちはほぼゼロ。
+      // ただしスナップショットは古くなり得るため、あくまで参考の事前警告として扱う
+      // （確定件数は登録成功後にサーバーから返る todayCount で裏取りする）。
+      const visits = await historyPromise;
       const now = new Date();
       const todayStr = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
       const todayCount = visits.filter(function (v) { return v.timestampValue.slice(0, 10) === todayStr; }).length;
@@ -372,8 +396,11 @@
     try {
       const result = await apiPost({ action: 'register', facility: facility, memo: memo });
       document.getElementById('memo-input').value = '';
-      confirmEl.textContent = '登録しました：' + result.timestamp + ' ' + result.facility + '（' + result.weekdayType + '）';
+      confirmEl.textContent = '登録しました：' + result.timestamp + ' ' + result.facility +
+        '（' + result.weekdayType + '・本日' + result.todayCount + '回目）まもなく入館QRを開きます…';
       loadCostSummary();
+      historyPromise = apiGet('history'); // 次回タップの事前チェック用に最新化しておく
+      setTimeout(function () { window.location.href = QR_URL; }, 1000);
     } catch (e) {
       confirmEl.textContent = 'エラー：' + e.message;
     } finally {
@@ -387,7 +414,7 @@
     try {
       const summary = await apiGet('summary');
       if (!summary || summary.visitCount === 0 || summary.costPerVisit === null) {
-        valueEl.textContent = '今月の記録はまだありません';
+        valueEl.textContent = '今月はまだ0回（月替わりのため。先月分はスプレッドシートで確認できます）';
       } else {
         valueEl.textContent = '¥' + summary.costPerVisit.toLocaleString('ja-JP') + '（今月' + summary.visitCount + '回）';
       }
@@ -417,7 +444,7 @@
     if (!visits || visits.length === 0) {
       const div = document.createElement('div');
       div.className = 'empty-state';
-      div.textContent = '今月の記録はまだありません';
+      div.textContent = '今月の記録はまだありません（履歴は当月分のみ表示されます。先月分はスプレッドシートで確認できます）';
       container.appendChild(div);
       return;
     }
@@ -538,6 +565,7 @@
   }
 
   facilitiesPromise = loadFacilities();
+  historyPromise = apiGet('history');
   loadCostSummary();
 </script>
 </body>
