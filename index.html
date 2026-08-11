@@ -154,6 +154,9 @@
   .cost-stat { text-align: center; margin-bottom: 22px; }
   .cost-stat-label { font-size: 0.8rem; color: var(--text-dim); margin-bottom: 2px; }
   .cost-stat-value { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.01em; }
+  .cost-stat-secondary { margin-top: -14px; }
+  .cost-stat-secondary .cost-stat-label { font-size: 0.72rem; }
+  .cost-stat-secondary .cost-stat-value { font-size: 1rem; font-weight: 600; color: var(--text-dim); }
 
   .field { margin-bottom: 14px; }
   .field label { display: block; font-size: 0.8rem; color: var(--text-dim); margin-bottom: 6px; }
@@ -271,6 +274,11 @@
   <div class="cost-stat" id="cost-stat">
     <div class="cost-stat-label">今月の1回あたり費用</div>
     <div class="cost-stat-value" id="cost-stat-value">—</div>
+  </div>
+
+  <div class="cost-stat cost-stat-secondary" id="cost-stat-ex-gym">
+    <div class="cost-stat-label">ジム換算価値を除いた1回あたり費用</div>
+    <div class="cost-stat-value" id="cost-stat-ex-gym-value">—</div>
   </div>
 
   <div class="field">
@@ -409,17 +417,27 @@
   }
   document.getElementById('register-button').addEventListener('click', register);
 
+  function formatYen(n) {
+    if (typeof n !== 'number') return '—';
+    return (n < 0 ? '-¥' + Math.abs(n).toLocaleString('ja-JP') : '¥' + n.toLocaleString('ja-JP'));
+  }
+
   async function loadCostSummary() {
     const valueEl = document.getElementById('cost-stat-value');
+    const exGymValueEl = document.getElementById('cost-stat-ex-gym-value');
     try {
       const summary = await apiGet('summary');
       if (!summary || summary.visitCount === 0 || summary.costPerVisit === null) {
         valueEl.textContent = '今月はまだ0回（月替わりのため。先月分はスプレッドシートで確認できます）';
+        exGymValueEl.textContent = '—';
       } else {
-        valueEl.textContent = '¥' + summary.costPerVisit.toLocaleString('ja-JP') + '（今月' + summary.visitCount + '回）';
+        valueEl.textContent = formatYen(summary.costPerVisit) + '（今月' + summary.visitCount + '回）';
+        exGymValueEl.textContent = formatYen(summary.costPerVisitExcludingGym) +
+          (typeof summary.costPerVisitExcludingGym === 'number' && summary.costPerVisitExcludingGym < 0 ? '（マイナスは元が取れている状態）' : '');
       }
     } catch (e) {
       valueEl.textContent = '取得失敗';
+      exGymValueEl.textContent = '取得失敗';
     }
   }
 
