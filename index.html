@@ -158,9 +158,24 @@
   .cost-stat-secondary .cost-stat-label { font-size: 0.72rem; }
   .cost-stat-secondary .cost-stat-value { font-size: 1rem; font-weight: 600; color: var(--text-dim); }
 
+  .cost-load-button {
+    display: block;
+    margin: 0 auto 8px;
+    padding: 8px 16px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--glass-bg-strong);
+    border: 1px solid var(--glass-border);
+    border-radius: 10px;
+    transition: transform 100ms ease-out;
+  }
+  .cost-load-button:active { transform: scale(0.96); }
+  .cost-load-button:disabled { opacity: 0.5; }
+
   .field { margin-bottom: 14px; }
   .field label { display: block; font-size: 0.8rem; color: var(--text-dim); margin-bottom: 6px; }
-  select, input[type="text"], input[type="datetime-local"] {
+  input[type="text"], input[type="datetime-local"] {
     width: 100%;
     padding: 12px 14px;
     font-size: 1rem;
@@ -241,7 +256,7 @@
   .edit-form { width: 100%; padding: 10px 6px; border-bottom: 1px solid var(--glass-border); }
   .edit-form .field { margin-bottom: 8px; }
   .edit-form label { font-size: 0.72rem; }
-  .edit-form select, .edit-form input { padding: 8px 10px; font-size: 0.8rem; border-radius: 9px; }
+  .edit-form input { padding: 8px 10px; font-size: 0.8rem; border-radius: 9px; }
   .edit-actions { display: flex; gap: 8px; margin-top: 6px; }
   .edit-actions button {
     flex: 1;
@@ -272,8 +287,9 @@
   </div>
 
   <div class="cost-stat" id="cost-stat">
+    <button type="button" class="cost-load-button" id="cost-load-button">今月の1回あたり費用を表示</button>
     <div class="cost-stat-label">今月の1回あたり費用</div>
-    <div class="cost-stat-value" id="cost-stat-value">—</div>
+    <div class="cost-stat-value" id="cost-stat-value">タップして表示</div>
   </div>
 
   <div class="cost-stat cost-stat-secondary" id="cost-stat-ex-gym">
@@ -374,16 +390,21 @@
     const confirmEl = document.getElementById('confirm-message');
 
     button.disabled = true;
+    confirmEl.textContent = '記録中…'; // タップ直後の即時フィードバック
 
     try {
       await facilitiesPromise;
     } catch (e) {
+      // 次回タップで再試行できるよう作り直す（自己修復）。誰もawaitしないままだと
+      // unhandled rejectionが出るため、no-opのcatchを噛ませておく
+      facilitiesPromise = loadFacilities();
+      facilitiesPromise.catch(function () {});
       button.disabled = false;
       confirmEl.textContent = '施設情報の読み込みに失敗しました：' + e.message;
       return;
     }
-    confirmEl.textContent = '';
     const facility = FACILITIES[0];
+    // ここで confirmEl.textContent を空にしない。「記録中…」をPOST完了まで維持する。
 
     try {
       // ページ読み込み時に先読み済みのスナップショットを使うため、タップ後の待ちはほぼゼロ。
@@ -393,8 +414,9 @@
       const now = new Date();
       const todayStr = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
       const todayCount = visits.filter(function (v) { return v.timestampValue.slice(0, 10) === todayStr; }).length;
-      if (todayCount > 0 && !confirm('本日は既に' + todayCount + '回記録されています。それでも登録しますか？')) {
+      if (todayCount > 0 && !confirm('本日はすでに記録済みです（本日' + (todayCount + 1) + '回目の記録になります）。それでも記録しますか？')) {
         button.disabled = false;
+        confirmEl.textContent = ''; // 「記録中…」を残さない
         return;
       }
     } catch (e) {
@@ -406,9 +428,10 @@
       document.getElementById('memo-input').value = '';
       confirmEl.textContent = '登録しました：' + result.timestamp + ' ' + result.facility +
         '（' + result.weekdayType + '・本日' + result.todayCount + '回目）まもなく入館QRを開きます…';
-      loadCostSummary();
-      historyPromise = apiGet('history'); // 次回タップの事前チェック用に最新化しておく
-      setTimeout(function () { window.location.href = QR_URL; }, 1000);
+      // QR遷移前の短い時間内に画面遷移せずページに留まった場合の保険として最新化しておく
+      historyPromise = apiGet('history');
+      historyPromise.catch(function () {});
+      setTimeout(function () { window.location.href = QR_URL; }, 400);
     } catch (e) {
       confirmEl.textContent = 'エラー：' + e.message;
     } finally {
@@ -423,8 +446,12 @@
   }
 
   async function loadCostSummary() {
+    const button = document.getElementById('cost-load-button');
     const valueEl = document.getElementById('cost-stat-value');
     const exGymValueEl = document.getElementById('cost-stat-ex-gym-value');
+    button.disabled = true;
+    const originalLabel = button.textContent;
+    button.textContent = '読み込み中…';
     try {
       const summary = await apiGet('summary');
       if (!summary || summary.visitCount === 0 || summary.costPerVisit === null) {
@@ -435,17 +462,23 @@
         exGymValueEl.textContent = formatYen(summary.costPerVisitExcludingGym) +
           (typeof summary.costPerVisitExcludingGym === 'number' && summary.costPerVisitExcludingGym < 0 ? '（マイナスは元が取れている状態）' : '');
       }
+      button.textContent = '今月の1回あたり費用を再読み込み';
     } catch (e) {
       valueEl.textContent = '取得失敗';
       exGymValueEl.textContent = '取得失敗';
+      button.textContent = originalLabel;
+    } finally {
+      button.disabled = false;
     }
   }
+  document.getElementById('cost-load-button').addEventListener('click', loadCostSummary);
 
   async function loadHistory() {
     const container = document.getElementById('history-list');
     container.innerHTML = '<div class="empty-state">読み込み中…</div>';
     try {
       const visits = await apiGet('history');
+      historyPromise = Promise.resolve(visits); // 成功時のみ更新（失敗時に同日重複チェックまで壊さないため）
       renderHistory(visits);
     } catch (e) {
       container.innerHTML = '';
@@ -545,6 +578,18 @@
       }
       saveBtn.disabled = true;
       try {
+        await facilitiesPromise; // FACILITIES確定を待ってから参照する（未確定のまま送信するレース防止）
+      } catch (e) {
+        saveBtn.disabled = false;
+        alert('施設情報の読み込みに失敗しました：' + e.message);
+        return;
+      }
+      if (!FACILITIES[0]) {
+        saveBtn.disabled = false;
+        alert('施設情報が取得できていません。しばらくしてから再度お試しください。');
+        return;
+      }
+      try {
         await apiPost({
           action: 'update',
           id: v.id,
@@ -583,8 +628,9 @@
   }
 
   facilitiesPromise = loadFacilities();
+  facilitiesPromise.catch(function () {});
   historyPromise = apiGet('history');
-  loadCostSummary();
+  historyPromise.catch(function () {});
 </script>
 </body>
 </html>
