@@ -318,6 +318,11 @@
   const QR_URL = 'https://www3.clubnet.ne.jp/b-fit/prime/mypage/index.php';
   document.getElementById('qr-link').href = QR_URL;
 
+  // facilitiesPromiseが未解決/失敗時のフォールバック。サーバー側getAppliedPrice_()が
+  // 施設名不一致なら例外を投げるため、万一ズレても登録失敗として顕在化するだけで
+  // データ破壊にはならない（詳細は adaptive-launching-quiche.md 参照）。
+  const FACILITY_FALLBACK = '水春緑地公園';
+
   let FACILITIES = [];
   let facilitiesPromise;
   let historyPromise;
@@ -392,33 +397,33 @@
     button.disabled = true;
     confirmEl.textContent = '記録中…'; // タップ直後の即時フィードバック
 
-    try {
-      await facilitiesPromise;
-    } catch (e) {
-      // 次回タップで再試行できるよう作り直す（自己修復）。誰もawaitしないままだと
-      // unhandled rejectionが出るため、no-opのcatchを噛ませておく
-      facilitiesPromise = loadFacilities();
-      facilitiesPromise.catch(function () {});
-      button.disabled = false;
-      confirmEl.textContent = '施設情報の読み込みに失敗しました：' + e.message;
-      return;
-    }
-    const facility = FACILITIES[0];
+    // facilitiesPromiseの解決を待たない。既に解決済みならFACILITIES[0]（サーバー由来の
+    // 正しい値）を使い、未解決・失敗時のみフォールバック定数を使う。バックグラウンドの
+    // 取得自体は続行し、失敗しても誰も待っていないためno-opのcatchで握りつぶしておく
+    // （unhandled rejection防止）。
+    const facility = (FACILITIES && FACILITIES[0]) || FACILITY_FALLBACK;
+    facilitiesPromise.catch(function () {});
     // ここで confirmEl.textContent を空にしない。「記録中…」をPOST完了まで維持する。
 
     try {
       // ページ読み込み時に先読み済みのスナップショットを使うため、タップ後の待ちはほぼゼロ。
-      // ただしスナップショットは古くなり得るため、あくまで参考の事前警告として扱う
-      // （確定件数は登録成功後にサーバーから返る todayCount で裏取りする）。
-      const visits = await historyPromise;
-      const now = new Date();
-      const todayStr = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
-      const todayCount = visits.filter(function (v) { return v.timestampValue.slice(0, 10) === todayStr; }).length;
-      if (todayCount > 0 && !confirm('本日はすでに記録済みです（本日' + (todayCount + 1) + '回目の記録になります）。それでも記録しますか？')) {
-        button.disabled = false;
-        confirmEl.textContent = ''; // 「記録中…」を残さない
-        return;
+      // 250ms以内に解決しなければ警告なしで進む（同日重複チェックは元々fail-openの
+      // 参考警告のため、タイムアウトを設けても設計思想と矛盾しない）。
+      const visits = await Promise.race([
+        historyPromise,
+        new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 250); })
+      ]);
+      if (visits) {
+        const now = new Date();
+        const todayStr = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+        const todayCount = visits.filter(function (v) { return v.timestampValue.slice(0, 10) === todayStr; }).length;
+        if (todayCount > 0 && !confirm('本日はすでに記録済みです（本日' + (todayCount + 1) + '回目の記録になります）。それでも記録しますか？')) {
+          button.disabled = false;
+          confirmEl.textContent = ''; // 「記録中…」を残さない
+          return;
+        }
       }
+      // visits === null は250ms以内に解決しなかった場合。警告なしでそのまま進む（fail-open）
     } catch (e) {
       // 同日重複チェックの失敗で記録自体を止めない（fail-open）
     }
